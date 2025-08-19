@@ -1,0 +1,1282 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes, maximum-scale=3.0">
+    <title>Канбан-доска</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
+    <style>
+        body { 
+            font-family: 'Inter', sans-serif;
+            transition: background-image 0.5s ease-in-out;
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            overflow: hidden; /* Prevent any scroll on body */
+        }
+        #app-container {
+            position: relative; /* Make it a positioning context for the sidebar */
+            display: flex;
+            width: 100%;
+            flex-grow: 1; /* Allow this container to fill remaining vertical space */
+            min-height: 0; /* Flexbox fix for overflow */
+        }
+        .no-select {
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .bg-1 { background-image: linear-gradient(to top, #a18cd1 0%, #fbc2eb 100%); }
+        .bg-2 { background-image: linear-gradient(to top, #4facfe 0%, #00f2fe 100%); }
+        .bg-3 { background-image: linear-gradient(to top, #43e97b 0%, #38f9d7 100%); }
+        .bg-4 { background-image: linear-gradient(120deg, #f6d365 0%, #fda085 100%); }
+
+        .board { 
+            display: flex; 
+            align-items: flex-start; 
+            overflow-x: auto; 
+            padding: 16px; 
+            padding-bottom: 24px; /* Add space for scrollbar */
+            gap: 16px; 
+            height: 100%; /* Fill the parent container */
+            width: 100%;
+        }
+        #history-sidebar {
+            position: absolute; /* Position it over the content */
+            top: 0;
+            right: 0;
+            height: 100%;
+            width: 200px;
+            background-color: rgba(17, 24, 39, 0.6);
+            backdrop-filter: blur(10px);
+            padding: 1rem;
+            overflow-y: auto;
+            transition: transform 0.3s ease-in-out;
+            transform: translateX(0);
+            z-index: 50; /* Ensure it's on top */
+        }
+        #history-sidebar.hidden {
+            transform: translateX(100%);
+        }
+        #history-sidebar h3 {
+            color: #f9fafb;
+        }
+        .history-item {
+            padding: 0.5rem;
+            font-size: 0.75rem;
+            color: #d1d5db;
+            border-radius: 0.375rem;
+            cursor: pointer;
+            border-bottom: 1px solid rgba(75, 85, 99, 0.5);
+        }
+        .history-item:hover {
+            background-color: rgba(55, 65, 81, 0.7);
+        }
+        .history-item.active {
+            background-color: transparent;
+            font-weight: 600;
+            color: #ffffff;
+        }
+        @media (max-width: 768px) {
+            #history-sidebar {
+                display: none;
+            }
+        }
+
+        .board::-webkit-scrollbar { height: 12px; }
+        .board::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.1); }
+        .board::-webkit-scrollbar-thumb { background-color: rgba(255, 255, 255, 0.4); border-radius: 10px; border: 3px solid transparent; }
+        .list, #add-list-tile { 
+            width: 90vw;
+            flex-shrink: 0;
+            display: flex; 
+            flex-direction: column;
+            background-color: rgba(241, 245, 249, 0.5);
+            backdrop-filter: blur(10px);
+            border-radius: 0.75rem;
+        }
+        #add-list-tile {
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            transition: background-color 0.2s ease;
+            height: 150px;
+            min-height: 150px;
+        }
+        #add-list-tile:hover {
+            background-color: rgba(226, 232, 240, 0.7);
+        }
+        @media (min-width: 640px) {
+            .list, #add-list-tile {
+                width: 300px;
+            }
+        }
+        .list-cards { overflow-y: auto; flex-grow: 1; }
+        .list-cards::-webkit-scrollbar { width: 8px; }
+        .list-cards::-webkit-scrollbar-thumb { background-color: #e2e8f0; border-radius: 10px; }
+        .drag-handle { cursor: grab; }
+        .drag-handle:active { cursor: grabbing; }
+        .card { cursor: default; }
+        .card-text {
+            min-height: 4.5rem; /* 72px */
+        }
+        .add-card-form textarea { transition: background-color 0.2s ease; }
+        .textarea-white { background-color: #ffffff; }
+        .textarea-red { background-color: #fecaca; } /* red-200 */
+        .textarea-yellow { background-color: #fde68a; } /* yellow-200 */
+        .textarea-green { background-color: #bbf7d0; } /* green-200 */
+        .textarea-blue { background-color: #bfdbfe; } /* blue-200 */
+
+        .sortable-ghost { opacity: 0.4; background: #e0e7ff; border: 2px dashed #a5b4fc; }
+        .sortable-drag { opacity: 1 !important; transform: rotate(5deg); box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); }
+        .card.card-selected {
+            box-shadow: 0 0 0 3px #4f46e5;
+            border-color: #4f46e5;
+        }
+        .select-card-btn {
+             transition: background-color 0.2s ease;
+        }
+        .card.card-selected .select-card-btn {
+            background-color: #4f46e5;
+            border-color: #4f46e5;
+        }
+        .color-dot { transition: transform 0.2s ease; }
+        .color-dot.selected { transform: scale(1.2); border: 2px solid #4f46e5; }
+        .modal-overlay { transition: opacity 0.3s ease; }
+        .card-image { max-height: 150px; width: 100%; object-fit: cover; }
+        .due-date-overdue { color: #dc2626; font-weight: 600; }
+        .toggle-btn.active { color: #4f46e5; }
+        .header-btn {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            font-size: 10px;
+            color: #4b5563;
+            padding: 4px;
+            border-radius: 6px;
+        }
+        .header-btn:hover {
+            background-color: #e5e7eb;
+        }
+        .header-btn:disabled {
+            color: #d1d5db;
+            cursor: not-allowed;
+        }
+        .header-btn:disabled:hover {
+            background-color: transparent;
+        }
+        .message-box {
+            position: fixed;
+            top: 80px;
+            right: 20px;
+            background-color: #2d3748;
+            color: white;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            z-index: 1000;
+            opacity: 0;
+            transition: opacity 0.3s ease-in-out;
+            pointer-events: none;
+        }
+        .message-box.show {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="bg-slate-100">
+
+    <div id="app" class="flex flex-col h-screen">
+        <header class="px-4 sm:px-6 py-3 bg-white/80 backdrop-blur-sm border-b border-slate-200 flex flex-col gap-3">
+            <!-- Top Row -->
+            <div class="flex justify-between items-center w-full">
+                <div class="flex items-center gap-4">
+                    <div id="clock" class="text-xl sm:text-2xl font-bold text-slate-600 w-24 sm:w-28 flex-shrink-0"></div>
+                    <h1 id="board-title" class="text-xl sm:text-2xl font-bold text-slate-800 cursor-pointer break-words" title="Двойной клик для редактирования">Задачи</h1>
+                </div>
+                <div id="user-profile" class="flex items-center gap-3 cursor-pointer flex-shrink-0" title="Управление пользователями">
+                    <span id="user-name" class="text-slate-700 font-medium hidden sm:block"></span>
+                    <img id="user-avatar-img" class="w-10 h-10 rounded-full object-cover hidden" alt="" src="">
+                    <div id="user-avatar-initials" class="w-10 h-10 bg-indigo-500 rounded-full flex items-center justify-center text-white font-bold text-sm select-none flex-shrink-0"></div>
+                </div>
+            </div>
+            <!-- Bottom Row -->
+            <div class="flex justify-between items-center w-full gap-4">
+                 <div class="flex items-center gap-1 sm:gap-3">
+                    <button id="undo-btn" class="header-btn" title="Назад">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
+                    </button>
+                    <button id="redo-btn" class="header-btn" title="Вперед">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
+                    </button>
+                </div>
+                <div class="flex items-center gap-1 sm:gap-3 justify-end flex-grow">
+                     <button id="save-board-btn" class="header-btn">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" viewBox="0 0 20 20" fill="currentColor"><path d="M7.707 10.293a1 1 0 10-1.414 1.414l3 3a1 1 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 11.586V6h5a2 2 0 012 2v7a2 2 0 01-2 2H4a2 2 0 01-2-2V8a2 2 0 012-2h5v5.586l-1.293-1.293zM9 4a1 1 0 012 0v2H9V4z" /></svg>
+                        <span class="hidden sm:inline">Сохранить</span>
+                    </button>
+                    <label class="header-btn cursor-pointer">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M2 6a2 2 0 012-2h4l2 2h4a2 2 0 012 2v7a2 2 0 01-2 2H4a2 2 0 01-2-2V6zm5 3a1 1 0 000 2h2a1 1 0 100-2H7z" clip-rule="evenodd" /></svg>
+                        <span class="hidden sm:inline">Загрузить</span>
+                        <input type="file" id="restore-board-input" class="hidden" accept=".json">
+                    </label>
+                     <label class="header-btn cursor-pointer">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4 3a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V5a2 2 0 00-2-2H4zm12 12H4l4-8 3 6 2-4 3 6z" clip-rule="evenodd" /></svg>
+                        <span class="hidden sm:inline">Свой фон</span>
+                        <input type="file" id="custom-bg-input" class="hidden" accept="image/*">
+                    </label>
+                    <button id="change-bg-btn" class="header-btn">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" viewBox="0 0 20 20" fill="currentColor"><path d="M17.414 2.586a2 2 0 00-2.828 0L7 10.172V13h2.828l7.586-7.586a2 2 0 000-2.828z" /><path fill-rule="evenodd" d="M2 6a2 2 0 012-2h4a1 1 0 010 2H4v10h10v-4a1 1 0 112 0v4a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" clip-rule="evenodd" /></svg>
+                        <span class="hidden sm:inline">Фоны</span>
+                    </button>
+                </div>
+            </div>
+        </header>
+        <div id="app-container">
+            <main id="board" class="board"></main>
+            <aside id="history-sidebar" class="hidden">
+                <h3 class="font-semibold text-slate-100 mb-2 text-center">История действий</h3>
+                <div id="history-list"></div>
+            </aside>
+        </div>
+    </div>
+
+    <!-- Модальное окно создания колонки -->
+    <div id="add-list-modal" class="modal-overlay fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-sm">
+            <div class="p-6 border-b"><h2 class="text-xl font-bold text-slate-800">Создать новую колонку</h2></div>
+            <form id="add-list-form" class="p-6">
+                <label for="list-name-input" class="block text-sm font-medium text-slate-700 mb-2">Название колонки</label>
+                <input type="text" id="list-name-input" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-indigo-500" required>
+                <div class="mt-6 flex justify-end gap-3">
+                    <button type="button" id="cancel-add-list-btn" class="px-4 py-2 font-semibold text-slate-700 bg-slate-200 rounded-md hover:bg-slate-300">Отмена</button>
+                    <button type="submit" class="px-4 py-2 font-semibold text-white bg-indigo-600 rounded-md hover:bg-indigo-700">Создать</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Модальное окно управления пользователями -->
+    <div id="user-modal" class="modal-overlay fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-lg">
+            <div class="p-6 border-b"><h2 class="text-xl font-bold text-slate-800">Управление пользователями</h2></div>
+            <div id="user-list" class="p-6 max-h-64 overflow-y-auto"></div>
+            <form id="user-form" class="p-6 bg-slate-50">
+                <h3 id="user-form-title" class="text-lg font-semibold text-slate-700 mb-3">Добавить пользователя</h3>
+                <div class="flex gap-3"><input type="hidden" id="user-id-input"><label
+                        for="user-name-input"></label><input type="text" id="user-name-input" placeholder="Имя пользователя" class="flex-grow px-3 py-2 text-sm bg-white border border-slate-300 rounded-md" required><button type="submit" id="save-user-btn" class="px-4 py-2 font-semibold text-white bg-indigo-600 rounded-md hover:bg-indigo-700">Сохранить</button><button type="button" id="cancel-edit-btn" class="px-4 py-2 font-semibold text-slate-700 bg-slate-200 rounded-md hover:bg-slate-300 hidden">Отмена</button></div>
+            </form>
+            <div class="p-6 border-t bg-slate-50 rounded-b-lg">
+                <h3 class="text-lg font-semibold text-red-700 mb-3">Опасная зона</h3>
+                <button id="clear-history-btn" class="w-full px-4 py-2 font-semibold text-white bg-red-600 rounded-md hover:bg-red-700">Очистить все данные</button>
+            </div>
+        </div>
+    </div>
+    
+    <div id="message-box" class="message-box"></div>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // --- DOM Elements ---
+        const body = document.body;
+        const board = document.getElementById('board');
+        const clockEl = document.getElementById('clock');
+        const boardTitleEl = document.getElementById('board-title');
+        const changeBgBtn = document.getElementById('change-bg-btn');
+        const customBgInput = document.getElementById('custom-bg-input');
+        const saveBoardBtn = document.getElementById('save-board-btn');
+        const restoreBoardInput = document.getElementById('restore-board-input');
+        const undoBtn = document.getElementById('undo-btn');
+        const redoBtn = document.getElementById('redo-btn');
+        const historySidebar = document.getElementById('history-sidebar');
+        const historyListEl = document.getElementById('history-list');
+        const userAvatarImg = document.getElementById('user-avatar-img');
+        const userAvatarInitials = document.getElementById('user-avatar-initials');
+        const userName = document.getElementById('user-name');
+        const userProfile = document.getElementById('user-profile');
+        const userModal = document.getElementById('user-modal');
+        const userListEl = document.getElementById('user-list');
+        const userForm = document.getElementById('user-form');
+        const userFormTitle = document.getElementById('user-form-title');
+        const userIdInput = document.getElementById('user-id-input');
+        const userNameInput = document.getElementById('user-name-input');
+        const cancelEditBtn = document.getElementById('cancel-edit-btn');
+        const clearHistoryBtn = document.getElementById('clear-history-btn');
+        const messageBox = document.getElementById('message-box');
+        const addListModal = document.getElementById('add-list-modal');
+        const addListForm = document.getElementById('add-list-form');
+        const cancelAddListBtn = document.getElementById('cancel-add-list-btn');
+        const listNameInput = document.getElementById('list-name-input');
+
+
+        // --- Application State ---
+        const backgrounds = ['bg-1', 'bg-2', 'bg-3', 'bg-4'];
+        let boardState, users, activeUserId, boardTitle, currentBgIndex, customBg;
+        
+        const loadState = () => {
+            const defaultState = {
+                boardState: [
+                    { id: 1, title: 'Бэклог', cards: [] },
+                    { id: 2, title: 'В работе', cards: [] },
+                    { id: 3, title: 'Готово', cards: [] }
+                ],
+                users: [{ id: 1, name: 'Владимир', avatar: null }],
+                activeUserId: 1,
+                boardTitle: 'Задачи',
+                currentBgIndex: 0,
+                customBg: null
+            };
+
+            try {
+                const storedBoard = localStorage.getItem('kanbanBoard');
+                const storedUsers = localStorage.getItem('kanbanUsers');
+                
+                boardState = storedBoard ? JSON.parse(storedBoard) : defaultState.boardState;
+                users = storedUsers ? JSON.parse(storedUsers) : defaultState.users;
+                activeUserId = JSON.parse(localStorage.getItem('kanbanActiveUser')) || (users.length > 0 ? users[0].id : null);
+                boardTitle = localStorage.getItem('kanbanBoardTitle') || defaultState.boardTitle;
+                currentBgIndex = parseInt(localStorage.getItem('kanbanBgIndex')) || defaultState.currentBgIndex;
+                customBg = localStorage.getItem('kanbanCustomBg') || defaultState.customBg;
+            } catch (e) {
+                console.error("Failed to load state from localStorage, using defaults.", e);
+                boardState = defaultState.boardState;
+                users = defaultState.users;
+                activeUserId = defaultState.activeUserId;
+                boardTitle = defaultState.boardTitle;
+                currentBgIndex = defaultState.currentBgIndex;
+                customBg = defaultState.customBg;
+            }
+        };
+
+        let selectionAnchor = null;
+        let history = [];
+        let historyIndex = -1;
+
+        // --- State Persistence ---
+        const saveBgState = () => localStorage.setItem('kanbanBgIndex', currentBgIndex);
+        const saveBoardTitle = () => localStorage.setItem('kanbanBoardTitle', boardTitle);
+        const saveUsersState = () => {
+            localStorage.setItem('kanbanUsers', JSON.stringify(users));
+            renderBoard();
+        };
+        const saveActiveUserState = () => localStorage.setItem('kanbanActiveUser', JSON.stringify(activeUserId));
+        const saveBoardState = (addToHistory = true) => {
+            localStorage.setItem('kanbanBoard', JSON.stringify(boardState));
+            if (addToHistory) {
+                saveStateToHistory();
+            }
+        };
+        
+        // --- History Management ---
+        const saveStateToHistory = () => {
+            if (historyIndex < history.length - 1) {
+                history = history.slice(0, historyIndex + 1);
+            }
+            
+            history.push({ 
+                state: JSON.parse(JSON.stringify(boardState)),
+                timestamp: new Date() 
+            });
+
+            if (history.length > 10) {
+                history.shift();
+            }
+
+            historyIndex = history.length - 1;
+            updateHistoryUI();
+        };
+
+        const updateHistoryUI = () => {
+            historyListEl.innerHTML = '';
+            const reversedHistory = [...history].reverse();
+            reversedHistory.forEach((record, index) => {
+                const historyItem = document.createElement('div');
+                historyItem.className = 'history-item';
+                const realIndex = history.length - 1 - index;
+                if (realIndex === historyIndex) {
+                    historyItem.classList.add('active');
+                }
+                const timestamp = new Date(record.timestamp);
+                historyItem.textContent = timestamp.toLocaleString('ru-RU');
+                historyItem.dataset.historyIndex = realIndex;
+                historyListEl.appendChild(historyItem);
+            });
+            updateUndoRedoButtons();
+        };
+
+        const updateUndoRedoButtons = () => {
+            undoBtn.disabled = historyIndex <= 0;
+            redoBtn.disabled = historyIndex >= history.length - 1;
+        };
+        
+        const loadStateFromHistory = (index) => {
+            if(index >= 0 && index < history.length) {
+                historyIndex = index;
+                boardState = JSON.parse(JSON.stringify(history[historyIndex].state));
+                saveBoardState(false);
+                renderBoard();
+                updateHistoryUI();
+            }
+        };
+
+        // --- Render Functions ---
+        const applyBackground = () => {
+            body.className = '';
+            if (customBg) {
+                body.style.backgroundImage = `url(${customBg})`;
+            } else {
+                body.style.backgroundImage = '';
+                body.classList.add(backgrounds[currentBgIndex]);
+            }
+        }
+        const renderBoardTitle = () => boardTitleEl.innerHTML = escapeHTML(boardTitle);
+        
+        const renderActiveUser = () => {
+            const activeUser = users.find(u => u.id === activeUserId) || users[0];
+            if (!activeUser) {
+                userName.textContent = 'Нет пользователя';
+                userAvatarInitials.textContent = '?';
+                userAvatarImg.classList.add('hidden');
+                userAvatarInitials.classList.remove('hidden');
+                activeUserId = null;
+                return;
+            }
+            if (activeUserId !== activeUser.id) activeUserId = activeUser.id;
+            
+            userName.textContent = activeUser.name;
+            if (activeUser.avatar) {
+                userAvatarImg.src = activeUser.avatar;
+                userAvatarImg.classList.remove('hidden');
+                userAvatarInitials.classList.add('hidden');
+            } else {
+                const initials = activeUser.name.split(' ').map(n => n[0]).join('').toUpperCase();
+                userAvatarInitials.textContent = initials.substring(0, 2);
+                userAvatarImg.classList.add('hidden');
+                userAvatarInitials.classList.remove('hidden');
+            }
+        };
+
+        const renderBoard = () => {
+            board.innerHTML = '';
+            boardState.forEach(list => board.appendChild(createListElement(list)));
+            board.appendChild(createAddListTile());
+            initializeSortable();
+        };
+
+        const createAddListTile = () => {
+            const tile = document.createElement('div');
+            tile.id = 'add-list-tile';
+            tile.className = 'list p-3'; 
+            tile.innerHTML = `<div class="w-full h-full flex items-center justify-center rounded-lg hover:bg-white/20 cursor-pointer transition-colors">
+                                <span class="text-5xl text-white/70 font-light">+</span>
+                              </div>`;
+            tile.addEventListener('click', () => {
+                addListModal.classList.remove('hidden');
+                listNameInput.focus();
+            });
+            return tile;
+        };
+
+        const createListElement = (list) => {
+            const listEl = document.createElement('div');
+            listEl.className = 'list rounded-lg p-3';
+            listEl.dataset.listId = list.id;
+            listEl.innerHTML = `
+                <div class="flex items-center justify-between mb-3 gap-2">
+                    <div class="flex items-center gap-2 overflow-hidden">
+                        <h2 class="list-title font-semibold text-slate-700 cursor-pointer truncate" title="Двойной клик для редактирования">${escapeHTML(list.title)}</h2>
+                        <span class="card-counter text-sm font-medium text-slate-600 bg-slate-300/70 rounded-full px-2 py-0.5 flex-shrink-0">${list.cards.length}</span>
+                    </div>
+                    <div class="flex items-center flex-shrink-0">
+                        <button class="move-list-btn p-1 text-slate-400 hover:text-indigo-600" data-direction="-1" title="Переместить влево">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
+                        </button>
+                        <button class="move-list-btn p-1 text-slate-400 hover:text-indigo-600" data-direction="1" title="Переместить вправо">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                        </button>
+                        <button class="delete-list-btn text-slate-500 hover:text-red-500 p-1 text-xl leading-none flex-shrink-0">&times;</button>
+                    </div>
+                </div>
+                <div class="list-cards space-y-3 p-1" data-list-id="${list.id}">${list.cards.map(createCardElement).join('')}</div>
+                <form class="add-card-form mt-3">
+                    <textarea placeholder="+ Добавить карточку (Ctrl+Enter)" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none textarea-white" rows="3"></textarea>
+                    <div class="mt-2">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-3">
+                                <div class="color-palette flex gap-1.5 items-center">
+                                    <span class="color-dot w-4 h-4 rounded-full bg-white border cursor-pointer selected" data-color="white"></span>
+                                    <span class="color-dot w-4 h-4 rounded-full bg-red-300 cursor-pointer" data-color="red"></span>
+                                    <span class="color-dot w-4 h-4 rounded-full bg-yellow-300 cursor-pointer" data-color="yellow"></span>
+                                    <span class="color-dot w-4 h-4 rounded-full bg-green-300 cursor-pointer" data-color="green"></span>
+                                    <span class="color-dot w-4 h-4 rounded-full bg-blue-300 cursor-pointer" data-color="blue"></span>
+                                </div>
+                                <button type="button" class="share-list-btn p-1 text-slate-400 hover:text-indigo-600" title="Поделиться колонкой">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                       <path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12s-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.367 2.684 3 3 0 00-5.367-2.684z" />
+                                    </svg>
+                                </button>
+                            </div>
+                            <button type="submit" class="px-4 py-2 text-sm font-semibold text-white bg-indigo-500 rounded-md hover:bg-indigo-600">Добавить</button>
+                        </div>
+                    </div>
+                </form>
+                `;
+            return listEl;
+        };
+
+        const createCardElement = (card) => {
+            const colorClasses = { white: 'bg-white', red: 'bg-red-200 border-l-4 border-red-400', yellow: 'bg-yellow-200 border-l-4 border-yellow-400', green: 'bg-green-200 border-l-4 border-green-400', blue: 'bg-blue-200 border-l-4 border-blue-400' };
+            const bgColorClass = colorClasses[card.color] || 'bg-white';
+            const now = new Date().getTime();
+            const userOptions = users.map(u => `<option value="${u.id}" ${u.id === card.userId ? 'selected' : ''}>${escapeHTML(u.name)}</option>`).join('');
+
+            const startDate = card.startDate ? new Date(card.startDate) : null;
+            const startDateText = startDate ? startDate.toLocaleDateString() : 'Установить';
+            const startDateHTML = `<div class="relative">
+                <div class="edit-start-date-trigger text-xs flex items-center gap-1 cursor-pointer text-slate-500">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-8.707l-3-3a1 1 0 00-1.414 1.414L10.586 9H7a1 1 0 100 2h3.586l-1.293 1.293a1 1 0 101.414 1.414l3-3a1 1 0 000-1.414z" clip-rule="evenodd" /></svg>
+                    ${startDateText}
+                </div>
+                <input type="datetime-local" class="edit-start-date-input hidden absolute bottom-full mb-1 right-0 z-10 p-1 border rounded-md text-sm">
+            </div>`;
+
+            const dueDate = card.dueDate ? new Date(card.dueDate) : null;
+            const dueDateText = dueDate ? dueDate.toLocaleDateString() : 'Установить';
+            const dueDateHTML = `<div class="relative">
+                <div class="edit-due-date-trigger text-xs flex items-center gap-1 cursor-pointer text-red-700 font-semibold">
+                   <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clip-rule="evenodd" /></svg>
+                    ${dueDateText}
+                </div>
+                <input type="datetime-local" class="edit-due-date-input hidden absolute bottom-full mb-1 right-0 z-10 p-1 border rounded-md text-sm">
+            </div>`;
+            
+            const cardControlsHTML = `
+                <div class="absolute bottom-1 left-1 right-1 flex justify-between items-center opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div class="flex items-center gap-2">
+                         <button class="share-card-btn p-1 text-slate-400 hover:text-slate-700" title="Поделиться">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12s-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.367 2.684 3 3 0 00-5.367-2.684z" />
+                            </svg>
+                        </button>
+                        <div class="flex gap-1.5 p-1 bg-white/50 backdrop-blur-sm rounded-full z-10">
+                            <span class="color-dot-edit w-3 h-3 rounded-full bg-white border cursor-pointer ${card.color === 'white' ? 'ring-2 ring-indigo-500' : ''}" data-color="white"></span>
+                            <span class="color-dot-edit w-3 h-3 rounded-full bg-red-300 cursor-pointer ${card.color === 'red' ? 'ring-2 ring-indigo-500' : ''}" data-color="red"></span>
+                            <span class="color-dot-edit w-3 h-3 rounded-full bg-yellow-300 cursor-pointer ${card.color === 'yellow' ? 'ring-2 ring-indigo-500' : ''}" data-color="yellow"></span>
+                            <span class="color-dot-edit w-3 h-3 rounded-full bg-green-300 cursor-pointer ${card.color === 'green' ? 'ring-2 ring-indigo-500' : ''}" data-color="green"></span>
+                            <span class="color-dot-edit w-3 h-3 rounded-full bg-blue-300 cursor-pointer ${card.color === 'blue' ? 'ring-2 ring-indigo-500' : ''}" data-color="blue"></span>
+                        </div>
+                    </div>
+                    <div class="flex items-center">
+                        <button class="move-card-btn p-1 text-slate-400 hover:text-slate-700" data-direction="-1" title="Переместить влево">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
+                        </button>
+                        <button class="select-card-btn w-4 h-4 border-2 border-slate-400 rounded-sm mx-1" title="Выбрать для группировки"></button>
+                        <button class="move-card-btn p-1 text-slate-400 hover:text-slate-700" data-direction="1" title="Переместить вправо">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            return `
+                <div class="card rounded-md shadow-sm relative group ${bgColorClass}" data-card-id="${card.id}">
+                    <div class="p-3 pb-8">
+                        <p class="card-text text-slate-800 mb-2 break-words cursor-pointer" title="Двойной клик для редактирования">${escapeHTML(card.text)}</p>
+                        <div class="border-t pt-2 space-y-1 text-xs relative">
+                            <div class="drag-handle absolute left-1/2 -translate-x-1/2 top-1/2 -translate-y-1/2 w-8 h-8 bg-slate-400/20 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" /></svg>
+                            </div>
+                            <div class="flex justify-between"><b>Старт проекта:</b> ${startDateHTML}</div>
+                            <div class="flex justify-between"><b>Сдача проекта:</b> ${dueDateHTML}</div>
+                            <div class="flex justify-between items-center">
+                                <b>Исполнитель:</b>
+                                <div class="relative">
+                                    <span class="edit-performer-trigger cursor-pointer text-slate-500 hover:text-indigo-600">${card.userName || 'Не назначен'}</span>
+                                    <select class="edit-performer-select hidden absolute right-0 z-10 p-1 border rounded-md text-sm">
+                                        ${userOptions}
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    ${cardControlsHTML}
+                    <button class="delete-card-btn text-slate-400 hover:text-red-500 p-1 text-xs absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity">&times;</button>
+                </div>`;
+        };
+
+        const escapeHTML = (str) => {
+            const p = document.createElement('p');
+            p.textContent = str;
+            return p.innerHTML;
+        };
+        
+        const fileToBase64 = (file) => new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.readAsDataURL(file);
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = error => reject(error);
+        });
+
+        const renderUserList = () => {
+            userListEl.innerHTML = users.map(user => `
+                <div class="flex items-center justify-between p-3 rounded-md mb-2 ${user.id === activeUserId ? 'bg-indigo-100' : 'bg-slate-100'}">
+                    <div class="flex items-center gap-3">
+                        <input type="radio" name="activeUser" value="${user.id}" id="user-radio-${user.id}" ${user.id === activeUserId ? 'checked' : ''}>
+                        <label for="user-radio-${user.id}" class="flex items-center gap-3 font-medium text-slate-700 cursor-pointer">
+                            <img src="${user.avatar || ''}" class="w-8 h-8 rounded-full object-cover ${!user.avatar && 'hidden'}">
+                            <div class="w-8 h-8 rounded-full bg-indigo-400 flex items-center justify-center text-white text-xs ${user.avatar && 'hidden'}">${escapeHTML(user.name).split(' ').map(n=>n[0]).join('').toUpperCase().substring(0,2)}</div>
+                            ${escapeHTML(user.name)}
+                        </label>
+                    </div>
+                    <div class="flex items-center gap-1">
+                        <label class="p-1 text-slate-500 hover:text-indigo-600 cursor-pointer" title="Сменить аватар">✏️ <input type="file" class="hidden user-avatar-input" data-id="${user.id}" accept="image/*"></label>
+                        <button class="edit-user-btn p-1 text-slate-500 hover:text-indigo-600" data-id="${user.id}" title="Редактировать имя">⚙️</button>
+                        <button class="delete-user-btn p-1 text-slate-500 hover:text-red-600" data-id="${user.id}" title="Удалить">🗑️</button>
+                    </div>
+                </div>`).join('');
+        };
+        
+        const openUserModal = () => { renderUserList(); userModal.classList.remove('hidden'); };
+        const closeUserModal = () => userModal.classList.add('hidden');
+        
+        const clearAllSelections = () => {
+            document.querySelectorAll('.card.card-selected').forEach(el => el.classList.remove('card-selected'));
+            selectionAnchor = null;
+        }
+        
+        const updateCardDOM = (cardId) => {
+            const cardObject = boardState.flatMap(l => l.cards).find(c => c.id == cardId);
+            if (!cardObject) return;
+
+            const oldCardEl = document.querySelector(`.card[data-card-id="${cardId}"]`);
+            if (!oldCardEl) return;
+            
+            const isSelected = oldCardEl.classList.contains('card-selected');
+
+            const tempDiv = document.createElement('div');
+            tempDiv.innerHTML = createCardElement(cardObject);
+            const newCardEl = tempDiv.firstElementChild;
+
+            if (isSelected) {
+                newCardEl.classList.add('card-selected');
+            }
+
+            oldCardEl.replaceWith(newCardEl);
+        };
+
+        // --- Event Listeners ---
+        changeBgBtn.addEventListener('click', () => {
+            customBg = null;
+            currentBgIndex = (currentBgIndex + 1) % backgrounds.length;
+            applyBackground();
+            saveBgState(false); 
+        });
+
+        customBgInput.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                customBg = await fileToBase64(file);
+                applyBackground();
+                saveBgState(false); 
+            }
+        });
+
+        saveBoardBtn.addEventListener('click', () => {
+            const allData = { boardTitle, users, activeUserId, boardState, currentBgIndex, customBg };
+            const dataStr = JSON.stringify(allData, null, 2);
+            const blob = new Blob([dataStr], {type: 'application/json'});
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `kanban-backup-${new Date().toISOString().slice(0,10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        });
+
+        restoreBoardInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                try {
+                    const data = JSON.parse(event.target.result);
+                    if (confirm('Вы уверены, что хотите загрузить доску из файла? Все текущие данные будут заменены.')) {
+                        localStorage.clear();
+                        if (data.boardState) localStorage.setItem('kanbanBoard', JSON.stringify(data.boardState));
+                        if (data.users) localStorage.setItem('kanbanUsers', JSON.stringify(data.users));
+                        if (data.activeUserId) localStorage.setItem('kanbanActiveUser', JSON.stringify(data.activeUserId));
+                        if (data.boardTitle) localStorage.setItem('kanbanBoardTitle', data.boardTitle);
+                        if (data.currentBgIndex) localStorage.setItem('kanbanBgIndex', data.currentBgIndex);
+                        if (data.customBg) localStorage.setItem('kanbanCustomBg', data.customBg);
+                        location.reload();
+                    }
+                } catch (error) {
+                    alert('Ошибка при чтении файла. Пожалуйста, выберите корректный файл резервной копии.');
+                    console.error("Restore error:", error);
+                }
+            };
+            reader.readAsText(file);
+        });
+
+        boardTitleEl.addEventListener('dblclick', () => {
+            const currentTitle = boardTitleEl.textContent;
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.value = currentTitle;
+            input.className = 'text-2xl font-bold text-slate-800 bg-transparent border-b-2 border-indigo-500';
+            boardTitleEl.replaceWith(input);
+            input.focus();
+            const save = () => {
+                boardTitle = input.value.trim() || currentTitle;
+                saveBoardState();
+                renderBoardTitle();
+                input.replaceWith(boardTitleEl);
+            };
+            input.addEventListener('blur', save);
+            input.addEventListener('keydown', e => e.key === 'Enter' && save());
+        });
+        
+        userProfile.addEventListener('click', openUserModal);
+        userModal.addEventListener('click', e => e.target === userModal && closeUserModal());
+
+        board.addEventListener('submit', async (e) => {
+            if (e.target.classList.contains('add-card-form')) {
+                e.preventDefault();
+                const form = e.target;
+                const textarea = form.querySelector('textarea');
+                const text = textarea.value.trim();
+                const color = form.querySelector('.color-dot.selected')?.dataset.color || 'white';
+                const activeUser = users.find(u => u.id === activeUserId);
+
+                if (!text || !activeUser) return;
+                
+                const startDate = null;
+                const dueDate = null;
+                const listId = form.closest('.list').dataset.listId;
+                const list = boardState.find(l => l.id == listId);
+
+                if(list) {
+                    list.cards.push({ id: Date.now(), text, color, image: null, startDate, dueDate, userId: activeUser.id, userName: activeUser.name });
+                    saveBoardState();
+                    renderBoard();
+                }
+            }
+        });
+        
+        board.addEventListener('click', (e) => {
+            const target = e.target;
+            
+            // Handle sharing a list
+            if (target.closest('.share-list-btn')) {
+                const listEl = target.closest('.list');
+                const listId = parseInt(listEl.dataset.listId, 10);
+                const list = boardState.find(l => l.id === listId);
+                if (list) {
+                    shareList(list);
+                }
+                return;
+            }
+
+            // Handle moving a list
+            if (target.closest('.move-list-btn')) {
+                const listEl = target.closest('.list');
+                const listId = parseInt(listEl.dataset.listId, 10);
+                const direction = parseInt(target.closest('.move-list-btn').dataset.direction, 10);
+                const currentIndex = boardState.findIndex(l => l.id === listId);
+                if (currentIndex === -1) return;
+                const targetIndex = currentIndex + direction;
+                if (targetIndex >= 0 && targetIndex < boardState.length) {
+                    const temp = boardState[currentIndex];
+                    boardState[currentIndex] = boardState[targetIndex];
+                    boardState[targetIndex] = temp;
+                    saveBoardState();
+                    renderBoard();
+                }
+                return;
+            }
+            
+            // Handle deleting a list
+            if (target.closest('.delete-list-btn')) {
+                e.stopPropagation(); 
+                const listId = parseInt(target.closest('.list').dataset.listId, 10);
+                boardState = boardState.filter(l => l.id !== listId);
+                saveBoardState();
+                renderBoard();
+                return;
+            }
+
+            // Handle clicks inside a card
+            const cardEl = target.closest('.card');
+            if (cardEl) {
+                if (target.classList.contains('select-card-btn')) {
+                    e.preventDefault();
+                    e.stopPropagation();
+
+                    const isSelected = cardEl.classList.contains('card-selected');
+                    if (isSelected && (selectionAnchor === null || selectionAnchor === cardEl)) {
+                        clearAllSelections();
+                        return;
+                    }
+
+                    const anchorList = selectionAnchor ? selectionAnchor.closest('.list-cards') : null;
+                    const currentList = cardEl.closest('.list-cards');
+
+                    if (!selectionAnchor || anchorList !== currentList) {
+                        clearAllSelections();
+                        cardEl.classList.add('card-selected');
+                        selectionAnchor = cardEl;
+                    } else {
+                        const cardsInList = Array.from(currentList.children);
+                        const anchorIndex = cardsInList.indexOf(selectionAnchor);
+                        const currentIndex = cardsInList.indexOf(cardEl);
+
+                        const startIndex = Math.min(anchorIndex, currentIndex);
+                        const endIndex = Math.max(anchorIndex, currentIndex);
+
+                        for (let i = startIndex; i <= endIndex; i++) {
+                            cardsInList[i].classList.add('card-selected');
+                        }
+                        selectionAnchor = null;
+                    }
+                } else if (target.closest('.color-dot-edit')) {
+                    const colorDot = target.closest('.color-dot-edit');
+                    const cardId = cardEl.dataset.cardId;
+                    const newColor = colorDot.dataset.color;
+                    const card = boardState.flatMap(l => l.cards).find(c => c.id == cardId);
+                    if (card) {
+                        card.color = newColor;
+                        saveBoardState();
+                        updateCardDOM(cardId);
+                    }
+                } else if (target.closest('.delete-card-btn')) {
+                    const cardId = parseInt(cardEl.dataset.cardId, 10);
+                    boardState.forEach(l => l.cards = l.cards.filter(c => c.id !== cardId));
+                    saveBoardState();
+                    renderBoard();
+                } else if (target.closest('.toggle-btn')) {
+                    const btn = target.closest('.toggle-btn');
+                    const form = btn.closest('form');
+                    let input;
+                    if (btn.classList.contains('start-date-btn')) {
+                        input = form.querySelector('.card-start-date-input');
+                    } else if (btn.classList.contains('due-date-btn')) {
+                        input = form.querySelector('.card-due-date-input');
+                    }
+                    if (input) {
+                        input.classList.toggle('hidden');
+                        btn.classList.toggle('active');
+                        if(input.classList.contains('hidden')) input.value = '';
+                    }
+                } else if (target.closest('.edit-start-date-trigger')) {
+                    target.closest('.relative').querySelector('.edit-start-date-input').classList.toggle('hidden');
+                } else if (target.closest('.edit-due-date-trigger')) {
+                    target.closest('.relative').querySelector('.edit-due-date-input').classList.toggle('hidden');
+                } else if (target.closest('.edit-performer-trigger')) {
+                    target.closest('.relative').querySelector('.edit-performer-select').classList.toggle('hidden');
+                } else if (target.closest('.move-card-btn')) {
+                    const cardId = cardEl.dataset.cardId;
+                    const direction = parseInt(target.closest('.move-card-btn').dataset.direction);
+                    let currentListIndex = -1;
+                    let cardIndex = -1;
+                    boardState.forEach((list, index) => {
+                        const foundIndex = list.cards.findIndex(c => c.id == cardId);
+                        if (foundIndex !== -1) {
+                            currentListIndex = index;
+                            cardIndex = foundIndex;
+                        }
+                    });
+                    const targetListIndex = currentListIndex + direction;
+                    if (targetListIndex >= 0 && targetListIndex < boardState.length) {
+                        const [cardToMove] = boardState[currentListIndex].cards.splice(cardIndex, 1);
+                        boardState[targetListIndex].cards.push(cardToMove);
+                        saveBoardState();
+                        renderBoard();
+                    }
+                } else if (target.closest('.share-card-btn')) {
+                    const cardId = cardEl.dataset.cardId;
+                    const card = boardState.flatMap(l => l.cards).find(c => c.id == cardId);
+                    if (card) {
+                        shareCard(card);
+                    }
+                }
+                return; 
+            }
+
+            // Handle clicks inside an add-card form
+            const newCardForm = target.closest('.add-card-form');
+            if (newCardForm) {
+                if (target.classList.contains('color-dot')) {
+                    newCardForm.querySelectorAll('.color-dot').forEach(dot => dot.classList.remove('selected'));
+                    target.classList.add('selected');
+                    const textarea = newCardForm.querySelector('textarea');
+                    const color = target.dataset.color;
+                    textarea.className = textarea.className.replace(/textarea-\w+/g, '');
+                    textarea.classList.add(`textarea-${color}`);
+                }
+                return; 
+            }
+            
+            clearAllSelections();
+            document.querySelectorAll('.edit-performer-select, .edit-start-date-input, .edit-due-date-input').forEach(el => {
+                el.classList.add('hidden');
+            });
+        });
+
+
+        board.addEventListener('keydown', (e) => {
+            if (e.target.tagName === 'TEXTAREA' && e.target.closest('.add-card-form')) {
+                if (e.key === 'Enter' && e.ctrlKey) {
+                    e.preventDefault();
+                    e.target.closest('form').querySelector('button[type="submit"]').click();
+                }
+            }
+        });
+
+        board.addEventListener('change', (e) => {
+            const input = e.target;
+            if (!input.closest('.card')) return;
+            const cardId = input.closest('.card').dataset.cardId;
+            const card = boardState.flatMap(l => l.cards).find(c => c.id == cardId);
+            if (!card) return;
+
+            let needsUpdate = false;
+            if (input.classList.contains('edit-start-date-input')) {
+                card.startDate = input.value ? new Date(input.value).getTime() : null;
+                needsUpdate = true;
+            } else if (input.classList.contains('edit-due-date-input')) {
+                card.dueDate = input.value ? new Date(input.value).getTime() : null;
+                needsUpdate = true;
+            } else if (input.classList.contains('edit-performer-select')) {
+                const selectedUserId = parseInt(input.value);
+                const selectedUser = users.find(u => u.id === selectedUserId);
+                if (selectedUser) {
+                    card.userId = selectedUser.id;
+                    card.userName = selectedUser.name;
+                }
+                input.classList.add('hidden');
+                needsUpdate = true;
+            }
+            
+            if (needsUpdate) {
+                saveBoardState();
+                updateCardDOM(cardId);
+            }
+        });
+        
+        board.addEventListener('dblclick', (e) => {
+            if (e.target.classList.contains('list-title')) {
+                const titleEl = e.target;
+                const listId = titleEl.closest('.list').dataset.listId;
+                const currentTitle = titleEl.textContent;
+                const inputEl = document.createElement('input');
+                inputEl.type = 'text';
+                inputEl.value = currentTitle;
+                inputEl.className = 'font-semibold text-slate-700 bg-white border border-indigo-500 rounded px-1 w-full';
+                titleEl.replaceWith(inputEl);
+                inputEl.focus();
+                const finishEditing = () => {
+                    const newTitle = inputEl.value.trim();
+                    const list = boardState.find(l => l.id == listId);
+                    if (list && newTitle) list.title = newTitle;
+                    saveBoardState();
+                    renderBoard();
+                };
+                inputEl.addEventListener('blur', finishEditing);
+                inputEl.addEventListener('keydown', (keyEvent) => { if (keyEvent.key === 'Enter') inputEl.blur(); });
+            } else if (e.target.classList.contains('card-text')) {
+                const textEl = e.target;
+                const cardId = textEl.closest('.card').dataset.cardId;
+                const card = boardState.flatMap(l => l.cards).find(c => c.id == cardId);
+                if (!card) return;
+
+                const currentText = card.text;
+                const inputEl = document.createElement('textarea');
+                inputEl.value = currentText;
+                inputEl.className = 'w-full p-1 text-sm bg-white border border-indigo-500 rounded-md resize-none';
+                textEl.replaceWith(inputEl);
+                inputEl.focus();
+                inputEl.style.height = inputEl.scrollHeight + 'px';
+
+                const finishEditing = () => {
+                    const newText = inputEl.value.trim();
+                    if (newText) card.text = newText;
+                    saveBoardState();
+                    renderBoard();
+                };
+                inputEl.addEventListener('blur', finishEditing);
+                inputEl.addEventListener('keydown', (keyEvent) => { if (keyEvent.key === 'Enter' && keyEvent.ctrlKey) inputEl.blur(); });
+            }
+        });
+
+        userListEl.addEventListener('change', async (e) => {
+            if (e.target.classList.contains('user-avatar-input')) {
+                const file = e.target.files[0];
+                const id = parseInt(e.target.dataset.id);
+                if (file) {
+                    const avatar = await fileToBase64(file);
+                    const user = users.find(u => u.id === id);
+                    if (user) user.avatar = avatar;
+                    saveUsersState();
+                    renderUserList();
+                    renderActiveUser();
+                }
+            }
+        });
+        
+        userListEl.addEventListener('click', (e) => {
+            const target = e.target;
+            if (target.name === 'activeUser') {
+                activeUserId = parseInt(target.value);
+                saveActiveUserState();
+                renderActiveUser();
+                renderUserList();
+            } else if (target.closest('.edit-user-btn')) {
+                 const id = parseInt(target.closest('.edit-user-btn').dataset.id);
+                 const user = users.find(u => u.id === id);
+                 if (user) {
+                    userIdInput.value = user.id;
+                    userNameInput.value = user.name;
+                    userFormTitle.textContent = 'Редактировать пользователя';
+                    cancelEditBtn.classList.remove('hidden');
+                    userNameInput.focus();
+                 }
+            } else if (target.closest('.delete-user-btn')) {
+                const id = parseInt(target.closest('.delete-user-btn').dataset.id);
+                if (confirm('Вы уверены?')) {
+                    users = users.filter(u => u.id !== id);
+                    if (activeUserId === id) {
+                        activeUserId = users.length > 0 ? users[0].id : null;
+                        saveActiveUserState();
+                    }
+                    saveUsersState();
+                    renderUserList();
+                    renderActiveUser();
+                }
+            }
+        });
+        
+        userForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const name = userNameInput.value.trim();
+            const id = parseInt(userIdInput.value);
+            if (!name) return;
+
+            if (id) {
+                const user = users.find(u => u.id === id);
+                if (user) user.name = name;
+            } else {
+                users.push({ id: Date.now(), name, avatar: null });
+            }
+            saveUsersState();
+            renderUserList();
+            renderActiveUser();
+            userForm.reset();
+            userIdInput.value = '';
+            userFormTitle.textContent = 'Добавить пользователя';
+            cancelEditBtn.classList.add('hidden');
+        });
+
+        cancelEditBtn.addEventListener('click', () => {
+            userForm.reset();
+            userIdInput.value = '';
+            userFormTitle.textContent = 'Добавить пользователя';
+            cancelEditBtn.classList.add('hidden');
+        });
+
+        clearHistoryBtn.addEventListener('click', () => {
+            if (confirm('Вы уверены, что хотите удалить все колонки, задачи и пользователей? Это действие необратимо.')) {
+                localStorage.clear();
+                location.reload();
+            }
+        });
+        
+        const initializeSortable = () => {
+            document.querySelectorAll('.list-cards').forEach(list => {
+                new Sortable(list, {
+                    group: 'shared', 
+                    animation: 150, 
+                    ghostClass: 'sortable-ghost', 
+                    dragClass: 'sortable-drag',
+                    handle: '.drag-handle', 
+                    forceFallback: true,
+                    fallbackOnBody: true,
+                    dragoverBubble: false,
+                    delay: 150,
+                    delayOnTouchOnly: true,
+                    touchStartThreshold: 10,
+                    scroll: true, 
+                    bubbleScroll: true,
+                    scrollSensitivity: 100, 
+                    scrollSpeed: 15, 
+                    onStart: function (evt) {
+                        document.body.classList.add('no-select');
+                        const draggedEl = evt.item;
+                        if (draggedEl.classList.contains('card-selected')) {
+                            const parent = draggedEl.parentNode;
+                            const selected = parent.querySelectorAll('.card-selected');
+                            selected.forEach(card => {
+                                if (card !== draggedEl) {
+                                    parent.removeChild(card);
+                                    draggedEl.appendChild(card);
+                                }
+                            });
+                        }
+                    },
+                    onEnd: (evt) => {
+                        document.body.classList.remove('no-select');
+                        
+                        const fromListEl = evt.from.closest('.list');
+                        const toListEl = evt.to.closest('.list');
+                        if (!fromListEl || !toListEl) return;
+
+                        const fromList = boardState.find(l => l.id == fromListEl.dataset.listId);
+                        const toList = boardState.find(l => l.id == toListEl.dataset.listId);
+                        if (!fromList || !toList) return;
+
+                        const draggedCards = Array.from(evt.item.children).map(child => child.dataset.cardId);
+                        draggedCards.unshift(evt.item.dataset.cardId);
+
+                        const movedCardObjects = fromList.cards.filter(c => draggedCards.includes(String(c.id)));
+                        fromList.cards = fromList.cards.filter(c => !draggedCards.includes(String(c.id)));
+                        
+                        toList.cards.splice(evt.newIndex, 0, ...movedCardObjects);
+                        
+                        saveBoardState();
+                        renderBoard();
+                    }
+                });
+            });
+        };
+
+        const showMessage = (text) => {
+            messageBox.textContent = text;
+            messageBox.classList.add('show');
+            setTimeout(() => {
+                messageBox.classList.remove('show');
+            }, 3000);
+        };
+
+        const formatDate = (timestamp) => {
+            if (!timestamp) return 'Не указана';
+            return new Date(timestamp).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+        };
+
+        const copyToClipboard = (text, successMessage) => {
+            try {
+                const textArea = document.createElement('textarea');
+                textArea.value = text;
+                textArea.style.position = 'fixed';
+                textArea.style.top = '-9999px';
+                textArea.style.left = '-9999px';
+                document.body.appendChild(textArea);
+                textArea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textArea);
+                showMessage(successMessage);
+            } catch (err) {
+                console.error('Не удалось скопировать текст:', err);
+                showMessage('Ошибка при копировании.');
+            }
+        };
+
+        const shareCard = (card) => {
+            const content = `Задача: ${card.text}\nДата старта: ${formatDate(card.startDate)}\nСрок сдачи: ${formatDate(card.dueDate)}\nИсполнитель: ${card.userName || 'Не назначен'}`;
+            copyToClipboard(content, 'Текст задачи скопирован!');
+        };
+
+        const shareList = (list) => {
+            if (!list) return;
+
+            let content = `Колонка: ${list.title}\n\n`;
+            if (list.cards.length > 0) {
+                content += list.cards.map((card, index) => {
+                    return `Задача ${index + 1}: ${card.text}\n` +
+                           `  - Дата старта: ${formatDate(card.startDate)}\n` +
+                           `  - Срок сдачи: ${formatDate(card.dueDate)}\n` +
+                           `  - Исполнитель: ${card.userName || 'Не назначен'}\n`;
+                }).join('\n');
+            } else {
+                content += 'Нет задач.';
+            }
+            copyToClipboard(content, 'Содержимое колонки скопировано!');
+        };
+
+        const updateClock = () => {
+            const now = new Date();
+            clockEl.textContent = now.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second: '2-digit'});
+        };
+
+        // --- Initialization ---
+        loadState();
+        applyBackground();
+        renderBoardTitle();
+        renderActiveUser();
+        renderBoard();
+        saveStateToHistory(); 
+        updateHistoryUI();
+
+        // --- New Modal Listeners ---
+        addListForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const title = listNameInput.value.trim();
+            if (title) {
+                boardState.push({ id: Date.now(), title: title, cards: [] });
+                saveBoardState();
+                renderBoard();
+                addListModal.classList.add('hidden');
+                listNameInput.value = '';
+            }
+        });
+
+        cancelAddListBtn.addEventListener('click', () => {
+            addListModal.classList.add('hidden');
+            listNameInput.value = '';
+        });
+
+        addListModal.addEventListener('click', (e) => {
+            if (e.target === addListModal) {
+                addListModal.classList.add('hidden');
+                listNameInput.value = '';
+            }
+        });
+
+
+        undoBtn.addEventListener('click', () => {
+            historySidebar.classList.remove('hidden');
+             if (historyIndex > 0) {
+                loadStateFromHistory(historyIndex - 1);
+            }
+        });
+        redoBtn.addEventListener('click', () => {
+            historySidebar.classList.remove('hidden');
+            if (historyIndex < history.length - 1) {
+                loadStateFromHistory(historyIndex + 1);
+            }
+        });
+        historyListEl.addEventListener('click', (e) => {
+            if(e.target.classList.contains('history-item')) {
+                const index = parseInt(e.target.dataset.historyIndex);
+                loadStateFromHistory(index);
+            }
+        });
+        
+        document.addEventListener('click', (e) => {
+            if (historySidebar.classList.contains('hidden')) return;
+            
+            const isClickInsideSidebar = historySidebar.contains(e.target);
+            const isClickOnUndo = undoBtn.contains(e.target);
+            const isClickOnRedo = redoBtn.contains(e.target);
+
+            if (!isClickInsideSidebar && !isClickOnUndo && !isClickOnRedo) {
+                historySidebar.classList.add('hidden');
+            }
+        });
+
+
+        setInterval(updateClock, 1000);
+    });
+    </script>
+</body>
+</html>
